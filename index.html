@@ -164,6 +164,10 @@
     <div class="monthbar"><button data-m="-1">‹</button><h2 class="mlabel"></h2><button data-m="1">›</button></div>
     <div class="section-title">카테고리별 지출</div>
     <div class="bars" id="bars"></div>
+    <div class="section-title">결제 알림</div>
+    <div class="tools">
+      <button id="payBtn">💳 결제 알림·문자 붙여넣어 기록</button>
+    </div>
     <div class="section-title">백업</div>
     <div class="tools">
       <button id="exportBtn">📤 백업 파일 저장 (Claude 가계부로 옮길 때)</button>
@@ -191,6 +195,7 @@
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="pay.js"></script>
 <script>
 const CATS = {
   out: [['고정지출','📌'],['식비','🍚'],['카페','☕'],['교통','🚌'],['쇼핑','🛍️'],['생활','🏠'],['통신','📱'],['의료','💊'],['기타','📦']],
@@ -228,7 +233,7 @@ const won = n => n.toLocaleString('ko-KR');
 const icon = (t, c) => (CATS[t].find(x => x[0] === c) || ['', '📦'])[1];
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1600);
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
 /* ---------- 입력 ---------- */
@@ -404,10 +409,42 @@ document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
 
 // 다른 탭/기기에서 열었다 돌아올 때 날짜를 오늘로 맞춤
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !editId && !amount) $('#date').value = today();
+  if (document.hidden) return;
+  reload();
+  if (!editId && !amount) $('#date').value = today();
 });
 
+/* ---------- 결제 알림 자동 기록 ---------- */
+// 알림마다 탭이 새로 열릴 수 있으니, 다른 탭이 저장한 내용을 덮어쓰지 않게 다시 읽음
+function reload() { items = load(); refresh(); }
+window.addEventListener('storage', e => { if (e.key === KEY) reload(); });
+
+function addPay(text) {
+  const p = parsePay(text);
+  if (p.error) return toast(p.error);
+  reload();
+  // 카드 앱과 문자가 같은 결제를 두 번 알리는 경우
+  if (items.some(x => x.auto && x.type === p.type && x.amount === p.amount && Date.now() - x.ts < 120000))
+    return toast(`${won(p.amount)}원은 방금 기록돼서 건너뛰었어요`);
+  const rec = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...p, ts: Date.now(), auto: true };
+  items.push(rec); persist(); cloudPut([rec]);
+  month = p.date.slice(0, 7);
+  if (!amount && !editId) show('list'); else refresh();
+  toast(`${p.cat} ${won(p.amount)}원 ${p.type === 'out' ? '지출' : '수입'} 자동 저장`);
+}
+// 자동화 앱이 여는 주소: .../gagyebu/#pay=알림내용 (# 뒤는 서버로 전송되지 않음)
+function readPayHash() {
+  if (!location.hash.startsWith('#pay=')) return;
+  let t = location.hash.slice(5).replace(/\+/g, ' ');
+  try { t = decodeURIComponent(t); } catch {}
+  history.replaceState(null, '', location.pathname + location.search); // 새로고침 때 중복 기록 방지
+  addPay(t);
+}
+window.addEventListener('hashchange', readPayHash);
+$('#payBtn').onclick = () => { const t = prompt('결제 알림이나 문자를 붙여넣으세요'); if (t) addPay(t); };
+
 resetAdd();
+readPayHash();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script></body>
 </html>
